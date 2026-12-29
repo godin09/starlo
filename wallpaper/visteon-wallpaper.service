@@ -1,0 +1,13 @@
+# systemd user service:  ~/.config/systemd/user/visteon-wallpaper.service
+#   systemctl --user daemon-reload && systemctl --user enable --now visteon-wallpaper
+[Unit]
+Description=Visteon wallpaper receiver (phone app -> ~/Pictures/Visteon)
+After=bluetooth.target
+
+[Service]
+ExecStart=/usr/bin/python3 %h/visteon-cockpit/pi-wallpaper/wallpaper_receiver.py
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,409 @@
+#include <QCoreApplication>
+#include <QtDBus/QtDBus>
+#include <QMap>
+#include <QDebug>
+#include "ble_packet_codec.h"
+#include "ble_packet_encoder.h"
+#include <QTimer>
+
+using InterfaceMap = QMap<QString, QVariantMap>;
+using ManagedObjects = QMap<QDBusObjectPath, InterfaceMap>;
+
+Q_DECLARE_METATYPE(InterfaceMap)
+Q_DECLARE_METATYPE(ManagedObjects)
+
+static const QString ROOT = "/com/visteon/gatt";
+static const QString SERVICE = ROOT + "/service0";
+static const QString ADV = "/com/visteon/advertisement0";
+static const QString SUFFIX =
+    "-9b3d-4fa2-8c1e-6d5b02a10001";
+
+class ObjectManager : public QObject
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface",
+                "org.freedesktop.DBus.ObjectManager")
+
+public:
+    ManagedObjects objects;
+
+public slots:
+    ManagedObjects GetManagedObjects()
+    {
+        return objects;
+    }
+};
+
+class GattService : public QObject
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface",
+                "org.bluez.GattService1")
+
+    Q_PROPERTY(QString UUID READ uuid)
+    Q_PROPERTY(bool Primary READ primary)
+
+public:
+    QString uuid() const
+    {
+        return "7f510000" + SUFFIX;
+    }
+
+    bool primary() const
+    {
+        return true;
+    }
+
+    QVariantMap properties() const
+    {
+        return {
+            {"UUID", uuid()},
+            {"Primary", primary()}
+        };
+    }
+};
+
+class GattCharacteristic : public QObject
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface",
+                "org.bluez.GattCharacteristic1")
+
+    Q_PROPERTY(QString UUID READ uuid)
+    Q_PROPERTY(QDBusObjectPath Service READ service)
+    Q_PROPERTY(QStringList Flags READ flags)
+    Q_PROPERTY(bool Notifying READ notifying)
+
+public:
+    GattCharacteristic(
+        const QString &id,
+        const QStringList &flags,
+        QObject *parent = nullptr)
+        : QObject(parent),
+          m_uuid(id + SUFFIX),
+          m_flags(flags)
+    {
+    }
+
+    QString uuid() const
+    {
+        return m_uuid;
+    }
+
+    QStringList flags() const
+    {
+        return m_flags;
+    }
+
+    QDBusObjectPath service() const
+    {
+        return QDBusObjectPath(SERVICE);
+    }
+
+    bool notifying() const
+    {
+        return m_notifying;
+    }
+
+    QVariantMap properties() const
+    {
+        return {
+            {"UUID", uuid()},
+            {"Service", QVariant::fromValue(service())},
+            {"Flags", flags()},
+            {"Notifying", notifying()}
+        };
+    }
+
+public slots:
+    QByteArray ReadValue(const QVariantMap &options)
+    {
+        Q_UNUSED(options);
+
+        qInfo() << "[GATT] Read:" << m_uuid;
+
+        // Transport test only, not vehicle telemetry.
+        return QByteArray("PROBE");
+    }
+
+    void WriteValue(
+        const QByteArray &value,
+        const QVariantMap &options)
+    {
+        Q_UNUSED(options);
+
+        qInfo() << "[GATT] Write:" << m_uuid
+                << "Bytes:" << value.size();
+
+        static BlePacketCodec codec;
+
+        const auto device = qdbus_cast<QDBusObjectPath>(
+            options.value("device"));
+
+        if (options.value("offset").toUInt() != 0 ||
+            options.value("prepare-authorize").toBool())
+            return;
+
+        const quint8 type =
+            quint8(m_uuid.mid(6, 2).toUInt(nullptr, 16));
+
+        codec.receive(device.path(), type, value);
+
+        // No vehicle commands or navigation processing
+        // in this registration probe.
+    }
+
+    void StartNotify()
+    {
+        m_notifying = true;
+        qInfo() << "[GATT] Notify enabled:" << m_uuid;
+    }
+
+    void StopNotify()
+    {
+        m_notifying = false;
+        qInfo() << "[GATT] Notify disabled:" << m_uuid;
+    }
+
+private:
+    QString m_uuid;
+    QStringList m_flags;
+    bool m_notifying = false;
+};
+
+class Advertisement : public QObject
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface",
+                "org.bluez.LEAdvertisement1")
+
+    Q_PROPERTY(QString Type READ type)
+    Q_PROPERTY(QString LocalName READ localName)
+    Q_PROPERTY(QStringList ServiceUUIDs READ serviceUuids)
+
+public:
+    QString type() const
+    {
+        return "peripheral";
+    }
+
+    QStringList serviceUuids() const {
+        return {"7f510000" + SUFFIX};
+    }
+
+    QString localName() const
+    {
+        return "Visteon-Cluster";
+    }
+
+public slots:
+    void Release()
+    {
+        qInfo() << "[BLE] Advertisement released";
+    }
+};
+
+int main(int argc, char *argv[])
+{
+    QCoreApplication app(argc, argv);
+
+    qDBusRegisterMetaType<InterfaceMap>();
+    qDBusRegisterMetaType<ManagedObjects>();
+
+    auto bus = QDBusConnection::systemBus();
+
+    if (!bus.isConnected()) {
+        qCritical() << "[BLE] System bus unavailable";
+        return 1;
+    }
+
+    ObjectManager manager;
+    GattService service;
+    Advertisement advertisement;
+
+    auto exportFlags =
+        QDBusConnection::ExportAllSlots |
+        QDBusConnection::ExportAllProperties;
+
+    if (!bus.registerObject(
+            ROOT, &manager, exportFlags) ||
+        !bus.registerObject(
+            SERVICE, &service, exportFlags) ||
+        !bus.registerObject(
+            ADV, &advertisement, exportFlags)) {
+
+        qCritical() << "[BLE] Object export failed";
+        return 1;
+    }
+
+    manager.objects.insert(
+        QDBusObjectPath(SERVICE),
+        InterfaceMap{
+            {"org.bluez.GattService1",
+             service.properties()}
+        });
+
+    const QStringList ids = {
+        "7f510001",
+        "7f510002",
+        "7f510003",
+        "7f510004",
+        "7f510005"
+    };
+
+    const QList<QStringList> flags = {
+        {"write", "write-without-response", "encrypt-write"},
+        {"write", "write-without-response", "encrypt-write"},
+        {"write", "encrypt-write"},
+        {"read", "notify", "encrypt-read", "encrypt-notify"},
+        {"write", "notify", "encrypt-write", "encrypt-notify"}
+    };
+
+    for (int i = 0; i < ids.size(); ++i) {
+
+        auto *characteristic =
+            new GattCharacteristic(
+                ids[i], flags[i], &app);
+
+        QString path =
+            SERVICE + "/char" + QString::number(i);
+
+        if (!bus.registerObject(
+                path,
+                characteristic,
+                exportFlags)) {
+
+            qCritical() << "[GATT] Export failed:" << path;
+            return 1;
+        }
+
+        manager.objects.insert(
+            QDBusObjectPath(path),
+            InterfaceMap{
+                {"org.bluez.GattCharacteristic1",
+                 characteristic->properties()}
+            });
+
+        qInfo() << "[GATT] Exported:"
+                << characteristic->uuid();
+
+        if (i == 3) {
+            auto *timer = new QTimer(characteristic);
+
+            QObject::connect(timer, &QTimer::timeout,
+                characteristic,
+                [bus, path, characteristic, counter = quint32(0), packets = QList<QByteArray>{}, next = qsizetype(0)]() mutable {
+
+                    if (!characteristic->notifying()) {
+                        packets.clear();
+                        next = 0;
+                        return;
+                    }
+
+                    if (packets.isEmpty() || next >= packets.size()) {
+                        packets = encodeBleMessage(
+                            4, ++counter,
+                            QByteArray("{\"test\":true}"));
+                        next = 0;
+                    }
+
+                    if (packets.isEmpty())
+                        return;
+
+                    QByteArray payload = packets.at(next++);
+
+                    QVariantMap changed;
+                    changed.insert("Value", payload);
+
+                    auto signal = QDBusMessage::createSignal(
+                        path,
+                        "org.freedesktop.DBus.Properties",
+                        "PropertiesChanged");
+
+                    signal << QString("org.bluez.GattCharacteristic1")
+                           << changed
+                           << QStringList{};
+
+                    if (bus.send(signal))
+                        qInfo() << "[GATT] Notification queued:" << payload.toHex(' ');
+                });
+
+            timer->start(1000);
+        }
+    }
+
+    auto request = QDBusMessage::createMethodCall(
+        "org.bluez",
+        "/org/bluez/hci0",
+        "org.bluez.GattManager1",
+        "RegisterApplication"
+    );
+
+    request << QVariant::fromValue(QDBusObjectPath(ROOT))
+            << QVariantMap{};
+
+    auto *watcher = new QDBusPendingCallWatcher(
+        bus.asyncCall(request, 10000), &app);
+
+    QObject::connect(
+        watcher,
+        &QDBusPendingCallWatcher::finished,
+        &app,
+        [&](QDBusPendingCallWatcher *call) {
+
+            QDBusPendingReply<> reply = *call;
+            call->deleteLater();
+
+            if (reply.isError()) {
+                qCritical() << "[GATT] Registration failed:"
+                            << reply.error().message();
+                app.exit(1);
+                return;
+            }
+
+            qInfo() << "[GATT] Application registered";
+
+            auto advRequest =
+                QDBusMessage::createMethodCall(
+                    "org.bluez",
+                    "/org/bluez/hci0",
+                    "org.bluez.LEAdvertisingManager1",
+                    "RegisterAdvertisement");
+
+            advRequest
+                << QVariant::fromValue(QDBusObjectPath(ADV))
+                << QVariantMap{};
+
+            auto *advWatcher = new QDBusPendingCallWatcher(
+                bus.asyncCall(advRequest, 10000), &app);
+
+            QObject::connect(
+                advWatcher,
+                &QDBusPendingCallWatcher::finished,
+                &app,
+                [&](QDBusPendingCallWatcher *call) {
+
+                    QDBusPendingReply<> reply = *call;
+                    call->deleteLater();
+
+                    if (reply.isError()) {
+                        qCritical()
+                            << "[BLE] Advertising failed:"
+                            << reply.error().message();
+
+                        app.exit(1);
+                        return;
+                    }
+
+                    qInfo()
+                        << "[BLE] Visteon-Cluster advertising";
+
+                    qInfo()
+                        << "[BLE] Five GATT characteristics ready";
+                });
+        });
+
+    return app.exec();
+}
+
+#include "ble_gatt_probe.moc"

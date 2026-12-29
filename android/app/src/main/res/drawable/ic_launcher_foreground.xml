@@ -1,0 +1,26 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 270 degree gauge arc, radius 24, centred at 54,54 -->
+    <path
+        android:pathData="M37.03,70.97 A24,24 0 1,1 70.97,70.97"
+        android:strokeColor="#FF7D6230"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M37.03,70.97 A24,24 0 0,1 54,30"
+        android:strokeColor="#FFD6AB52"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M43,43 L54,66 L65,43"
+        android:strokeColor="#FFF0CB7A"
+        android:strokeWidth="4.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+</vector>

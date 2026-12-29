@@ -1,0 +1,47 @@
+import json, subprocess, os, tempfile
+v={"available":True,"percent":46,"muted":True}
+m={"available":True,"position_ms":9000,"duration_ms":70000,"playback":"Playing","address":"00:00:00:00:00:01"}
+d=dict(sensor_valid=True,sensor_source="ble",battery_percent=72,fuel=34,bluetooth=dict(volume=v,media=m,output_mode="aux"),ble={"connected":True})
+tests=[]
+def add(q,text,data=d,kind="",age=0,**fields):
+    tests.append((dict(question=q,data=data,age=age,kind=kind,expected="",contains=text),fields))
+add("What does GPS stand for?","Global Positioning System")
+add("Explain why offline maps can work without mobile data.","saved on your device")
+add("A trip has 30 km left at 60 km per hour. How many minutes remain?","30 minutes")
+add("What’s my volume?","46 percent. The speaker is muted.")
+add("again","28 percent",dict(bluetooth=dict(volume=dict(v,percent=28))))
+add("is the speaker muted","is muted")
+add("audio status","AUX is selected. Volume is 46 percent. The speaker is muted. Playback is playing.")
+add("battery and volume","72 percent. Volume is 46")
+add("battery and volume","unavailable right now. Volume",dict(d,sensor_age_ms=2000))
+add("battery and volume","backend unavailable",age=9000)
+add("ESP32 status","fresh Bluetooth sensor readings",d)
+add("ESP32 status","can’t verify",dict(d,sensor_valid=False))
+add("Is the app connected?","No fresh GPS")
+add("is my app connected","disconnected",dict(ble=dict(connected=False)))
+add("how much of this song is left","1 minute and 1 second")
+add("song time left","unavailable",dict(bluetooth=dict(media=dict(m,position_ms=90000))))
+add("trip update","fresh guidance",{})
+n=dict(connected=True,navigation_ready=True,navigation_valid=True,navigation_age_ms=200,navigation=dict(active=True,route_id="a",remaining_m=2100,remaining_time_s=120,maneuver="turn_left",distance_m=300))
+add("trip update","2.1 kilometres to go. 2 minutes remaining. Estimated arrival is 00:01 by the Pi clock. Turn left in 300 metres.",dict(ble=n,clock="23:59:00"))
+add("how much time to reach","fresh guidance",dict(ble=dict(n,navigation_age_ms=5000)))
+add("set volume to thirty five percent","35%",d,"volume",percent=35)
+add("set volume to eighty-two","82%",d,"volume",percent=82)
+add("set volume to thirty five","unavailable",{})
+add("do not set volume to forty five","No action")
+add("skip this song","Next",d,"media",method="Next")
+add("restart","locked")
+add("shut down","locked")
+add("call nobody","",{})
+add("never call anyone","No action")
+add("don’t call anyone","No action")
+add("don’t set volume to forty five","No action")
+with tempfile.TemporaryDirectory() as tmp:
+    env=dict(os.environ,XDG_RUNTIME_DIR=tmp,VISTEON_PLACES=tmp+"/missing")
+    p=subprocess.run(["./worker","replay"],input="".join(json.dumps(t)+"\n" for t,_ in tests),text=True,stdout=subprocess.PIPE,timeout=40,check=True,env=env)
+    lines=p.stdout.splitlines()
+    if len(lines)!=len(tests):raise SystemExit("Replay incomplete")
+    for line,(t,fields) in zip(lines,tests):
+        action=json.loads(line)["action"]
+        if any(action.get(k)!=v for k,v in fields.items()):raise SystemExit("Wrong proposal")
+print("NEW_REPLAYS_PASS",len(tests))

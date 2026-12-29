@@ -1,0 +1,4 @@
+Vector tiles from OpenFreeMap (https://openfreemap.org) using the OpenMapTiles schema (https://openmaptiles.org).
+Map data copyright OpenStreetMap contributors, distributed under the Open Database License.
+https://www.openstreetmap.org/copyright
+https://opendatacommons.org/licenses/odbl/1-0/

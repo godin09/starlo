@@ -1,0 +1,23 @@
+singleton Theme 1.0 ../Theme.qml
+CockpitIcon 1.0 CockpitIcon.qml
+GlassPanel 1.0 GlassPanel.qml
+MapFrame 1.0 MapFrame.qml
+NavTab 1.0 NavTab.qml
+HomePage 1.0 HomePage.qml
+CallPage 1.0 CallPage.qml
+CallBanner 1.0 CallBanner.qml
+NavigationPage 1.0 NavigationPage.qml
+MediaPage 1.0 MediaPage.qml
+TelemetryPage 1.0 TelemetryPage.qml
+SettingsPage 1.0 SettingsPage.qml
+MediaTransport 1.0 MediaTransport.qml
+VolumeControl 1.0 VolumeControl.qml
+NovaFace 1.0 NovaFace.qml
+NovaPicker 1.0 NovaPicker.qml
+Backdrop 1.0 Backdrop.qml
+
+ClimateGlyph 1.0 ClimateGlyph.qml
+
+ClimateSeat 1.0 ClimateSeat.qml
+
+ClimatePage 1.0 ClimatePage.qml
